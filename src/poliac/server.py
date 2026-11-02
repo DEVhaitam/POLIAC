@@ -2,9 +2,10 @@
 
 Analysis is never automatic on keystroke -- each run is a paid, slow API call. It's triggered
 by `workspace/executeCommand` -> `poliac.analyse` (the primary path), optionally by
-`textDocument/didSave` when `analyse_on_save: true`. `textDocument/didChange` clears our
-diagnostics for that document rather than re-running anything -- stale advice against edited
-code is misleading.
+`textDocument/didSave` when `analyse_on_save: true`. `textDocument/didChange` never re-runs
+anything: it drops only the recommendations whose highlighted value the edit touched (stale
+advice against edited code is misleading) and shifts the ranges of all the others, so applying
+one quick fix -- or any unrelated edit -- doesn't throw away the rest of the analysis.
 
 We only analyse the single document the command/save targets, not the whole workspace -- the
 examples this PoC ships are single-file, and multi-file support is a straightforward extension
@@ -281,11 +282,68 @@ def _run_analysis_inner(ls: LanguageServer, uri: str, config: Config) -> None:
         _info(ls, result.overall_assessment)
 
 
+def _utf16_len(text: str) -> int:
+    # LSP `character` offsets are UTF-16 code units by default.
+    return len(text.encode("utf-16-le")) // 2
+
+
+def _shift_position(
+    pos: lsp.Position, start: lsp.Position, end: lsp.Position, new_end: lsp.Position
+) -> lsp.Position:
+    """Map `pos` through an edit that replaced `start..end` with text ending at `new_end`."""
+    p, s, e = (pos.line, pos.character), (start.line, start.character), (end.line, end.character)
+    if p < s:
+        return pos
+    if p < e:  # inside the replaced span -- collapse onto the start of the edit
+        return lsp.Position(line=start.line, character=start.character)
+    if pos.line == end.line:
+        return lsp.Position(line=new_end.line, character=new_end.character + pos.character - end.character)
+    return lsp.Position(line=pos.line + new_end.line - end.line, character=pos.character)
+
+
+def _shift_range(r: lsp.Range, start: lsp.Position, end: lsp.Position, new_end: lsp.Position) -> lsp.Range:
+    return lsp.Range(
+        start=_shift_position(r.start, start, end, new_end),
+        end=_shift_position(r.end, start, end, new_end),
+    )
+
+
+def _apply_change(entries: list[DiagnosticEntry], change: lsp.Range, new_text: str) -> list[DiagnosticEntry]:
+    """Drop entries whose highlighted value the edit touches; shift the rest past it."""
+    lines = new_text.split("\n")
+    if len(lines) == 1:
+        new_end = lsp.Position(line=change.start.line, character=change.start.character + _utf16_len(new_text))
+    else:
+        new_end = lsp.Position(line=change.start.line + len(lines) - 1, character=_utf16_len(lines[-1]))
+
+    kept = []
+    for entry in entries:
+        if _ranges_overlap(change, entry.range):
+            continue  # this value was edited (e.g. its quick fix applied) -- its advice is stale
+        entry.range = _shift_range(entry.range, change.start, change.end, new_end)
+        entry.block_range = _shift_range(entry.block_range, change.start, change.end, new_end)
+        kept.append(entry)
+    return kept
+
+
 @server.feature(lsp.TEXT_DOCUMENT_DID_CHANGE)
 def on_did_change(ls: LanguageServer, params: lsp.DidChangeTextDocumentParams) -> None:
     uri = params.text_document.uri
-    if _analyses.pop(uri, None) is not None:
-        _publish_diagnostics(ls, uri)
+    analysis = _analyses.get(uri)
+    if analysis is None:
+        return
+    entries = analysis.entries
+    for change in params.content_changes:
+        if isinstance(change, lsp.TextDocumentContentChangePartial):
+            entries = _apply_change(entries, change.range, change.text)
+        else:  # whole-document replacement: no way to tell what survived
+            entries = []
+    if len(entries) == len(analysis.entries) and not params.content_changes:
+        return
+    analysis.entries = entries
+    if not entries:
+        del _analyses[uri]
+    _publish_diagnostics(ls, uri)
 
 
 @server.feature(lsp.TEXT_DOCUMENT_DID_SAVE)
