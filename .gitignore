@@ -5,6 +5,10 @@ __pycache__/
 .env
 .poliac/
 results/
+src/poliac.egg-info/
+terraform/.terraform/
+tests/
+fig/architecture*
 
 # client-vscode
 client-vscode/node_modules/
