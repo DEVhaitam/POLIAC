@@ -1,8 +1,7 @@
 # Usage
 
 Everything you can invoke, what it takes as input, and how the pieces connect. For *why* the
-tool is built this way, see [`ARCHITECTURE.md`](ARCHITECTURE.md) (the "what got built and why"
-companion to the original [`SPEC.md`](SPEC.md)). This file is the reference for *how to
+tool is built this way, see [`ARCHITECTURE.md`](ARCHITECTURE.md). This file is the reference for *how to
 actually run it*.
 
 ---

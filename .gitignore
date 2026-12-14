@@ -14,3 +14,6 @@ fig/architecture*
 client-vscode/node_modules/
 client-vscode/out/
 client-vscode/*.vsix
+
+# local design notes
+SPEC.md

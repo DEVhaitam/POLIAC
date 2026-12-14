@@ -1,9 +1,8 @@
 # poliac — architecture & implementation notes
 
 Internal reference: what each piece of the codebase does and why it's built this way. Not the
-project's front door — see `README.md` for that. The original design brief is
-[`SPEC.md`](SPEC.md); this file is the "what actually got built and why" companion to it, and
-[`USAGE.md`](USAGE.md) is the full CLI/LSP/config reference.
+project's front door — see `README.md` for that. [`USAGE.md`](USAGE.md) is the full
+CLI/LSP/config reference.
 
 ---
 
@@ -54,7 +53,6 @@ see [§4.6](#46-the-llm-call) and [§4.7](#47-the-validator-the-anti-hallucinati
 
 ```
 poliac/
-├── SPEC.md                        # the design brief -- read this for the "why", this file for the "what"
 ├── pyproject.toml                 # deps: pygls, pydantic, pyyaml, tree-sitter(-hcl);
 │                                  #   gemini/anthropic/openai/deepseek as extras
 ├── src/poliac/
@@ -343,7 +341,7 @@ specifically so the code-action ("Apply") path has something to demo. The real d
 variables (which would make every recommendation advice-only per V8) — that's a deliberate
 divergence between the fixtures and the real repo, not an oversight.
 
-**`analysis.csv`** in each workspace is *not* raw data — the SPEC forbids raw time series, and
+**`analysis.csv`** in each workspace is *not* raw data — the prompt is never fed raw time series, and
 just the `system.csv` files for one run already exceed the 300-row guard before you even add the
 per-endpoint stats. Each is produced by `scripts/aggregate_run.py`, which turns one
 `<config>/<run_id>/` folder into one row per concurrency step, with columns grouped by resource
@@ -520,7 +518,7 @@ pytest tests/ -v
 ```
 
 68 tests, and **CI needs no API key** — every test that touches the LLM uses a stubbed/mocked
-client (SPEC's own testing philosophy: the validator and context builder are pure and
+client (the testing philosophy: the validator and context builder are pure and
 API-free; the LLM client tests mock the transport; the CLI and LSP orchestration tests use a
 fake client object). What's covered:
 
@@ -584,7 +582,8 @@ publishing (`vsce package`) is explicitly out of scope for this PoC.
 - **Single-document LSP analysis.** A command run analyses the one file it targets, not every
   `.tf` file in the workspace.
 - **`temperature=0` did not mean deterministic** in observed live runs (see §5) — worth keeping
-  in mind if you're relying on repeatability; SPEC §12 has mitigation ideas (n-sample agreement,
-  self-check pass) that haven't been needed/built yet.
+  in mind if you're relying on repeatability. Possible mitigations (n-sample agreement: run the
+  same prompt several times and keep only majority recommendations; a self-check pass that asks
+  the model to verify its own citations) haven't been needed/built yet.
 - **No completion, formatting, or go-to-definition** — `poliac` is meant to run alongside
   `terraform-ls`, not replace it.
